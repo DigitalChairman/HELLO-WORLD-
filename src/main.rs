@@ -146,7 +146,7 @@ struct ShellInput {
     command: String,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 struct ShellOutput {
     stdout: String,
     stderr: String,
@@ -171,6 +171,12 @@ impl ToolBase for Shell {
 
 impl AsyncTool<Session> for Shell {
     async fn invoke(session: &Session, input: ShellInput) -> Result<ShellOutput, ErrorData> {
+        if !session.shell_allowed {
+            return Err(ErrorData::invalid_params(
+                "Shell execution is disabled. Restart with --allow-shell only in a trusted workspace.",
+                None,
+            ));
+        }
         eprintln!("\n$ {}", input.command);
         let mut command = tokio::process::Command::new("/bin/bash");
         command
@@ -335,22 +341,24 @@ async fn chat(
 }
 
 const HELP: &str =
-    "Usage: ngrc [--session-dir DIR | --resume FILE.jsonl] [--extensions FILE] [--] [prompt]
+    "Usage: ngrc [--session-dir DIR | --resume FILE.jsonl] [--extensions FILE] [--allow-shell] [--] [prompt]
 
 Start a saved chat, optionally sending the first message from arguments.
   --session-dir DIR  Store new sessions here (default: NGRC_SESSION_DIR or ~/.ngrc/sessions)
   --resume FILE      Resume a JSONL session, keeping its saved working directory
   --extensions FILE  Load MCP extensions from a JSON array (opt-in on every launch)
+  --allow-shell      Permit Bash commands for this launch (default: denied)
   -h, --help         Show this help
 Requires OPENAI_API_KEY and NGRC_MODEL (also used when resuming).
 EOF (Ctrl-D) or Ctrl-C exits. Messages, usage, and metadata are append-only.
-Runs shell and MCP tools without approval or sandboxing.";
+Shell and MCP tools execute with your user permissions. Shell access is denied by default.";
 
 #[derive(Default)]
 struct Options {
     directory: Option<PathBuf>,
     resume: Option<PathBuf>,
     extensions: Option<PathBuf>,
+    allow_shell: bool,
     initial: Option<String>,
     help: bool,
 }
@@ -378,6 +386,7 @@ impl Options {
                     }
                 }
                 "--help" | "-h" => options.help = true,
+                "--allow-shell" => options.allow_shell = true,
                 "--" => {
                     let rest: Vec<_> = args.collect();
                     options.initial = (!rest.is_empty()).then(|| rest.join(" "));
@@ -437,20 +446,23 @@ async fn main() -> Result<()> {
         metadata.provider = "openai".into();
         metadata.model = model.clone();
         store.update_metadata(metadata)?;
+        store.session.shell_allowed = options.allow_shell;
         store
     } else {
         let directory = match options.directory {
             Some(path) => path,
             None => default_session_directory()?,
         };
-        SessionStore::create(
+        let mut store = SessionStore::create(
             &directory,
             SessionMetadata {
                 cwd: std::env::current_dir()?,
                 provider: "openai".into(),
                 model: model.clone(),
             },
-        )?
+        )?;
+        store.session.shell_allowed = options.allow_shell;
+        store
     };
     eprintln!(
         "Session: {} (created {})",
@@ -459,7 +471,12 @@ async fn main() -> Result<()> {
     );
     let runtime = Runtime(Mutex::new(store), extensions.clone());
     eprintln!(
-        "Warning: shell and MCP tools run without approval or sandboxing. EOF or Ctrl-C to exit."
+        "Warning: MCP tools run without approval or sandboxing. Shell access: {}.",
+        if options.allow_shell {
+            "enabled for this launch"
+        } else {
+            "disabled"
+        }
     );
     let cancel = CancellationToken::new();
     let stop = cancel.clone();

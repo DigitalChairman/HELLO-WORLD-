@@ -41,6 +41,7 @@ pub(crate) struct Session {
     pub metadata: SessionMetadata,
     pub conversation: Conversation,
     pub usage: Vec<ProviderUsage>,
+    pub shell_allowed: bool,
 }
 
 /// Metadata changes and message deltas are events, never edits to earlier lines.
@@ -127,6 +128,7 @@ impl SessionStore {
                 metadata,
                 conversation: Conversation::empty(),
                 usage: Vec::new(),
+                shell_allowed: false,
             },
             failed: false,
         };
@@ -255,6 +257,7 @@ fn replay(file: &File) -> Result<Session> {
                 metadata,
                 conversation: Conversation::empty(),
                 usage: Vec::new(),
+                shell_allowed: false,
             });
         }
     }

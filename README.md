@@ -21,6 +21,12 @@ cargo run --locked
 cargo run --locked -- "Inspect this project and summarize it without changing files"
 ```
 
+Shell execution is denied by default. To let the model run Bash commands, explicitly opt in:
+
+```sh
+cargo run --locked --allow-shell
+```
+
 With no arguments, the app starts at a `>` prompt without making a model request.
 Type a message and press Enter; after the reply, send follow-up messages at the
 next prompt. Earlier messages, replies, and shell results remain in context.
@@ -35,8 +41,9 @@ to the model; commands are logged to stderr and assistant text streams to stdout
 The chat has a simple line prompt, but shell commands have no interactive terminal.
 No other tools are included unless you explicitly load MCP extensions.
 
-**Warning:** shell commands and MCP tools execute immediately, with your user permissions and inherited
-environment (including credentials). There is no approval prompt, filesystem/network
+**Warning:** shell commands require `--allow-shell` and then execute immediately with your
+user permissions and inherited environment (including credentials). MCP tools execute
+immediately when explicitly configured. There is no approval prompt, filesystem/network
 sandbox, or restriction to the current directory. Use only in a trusted/disposable
 workspace. Working directory selection is not a security boundary.
 
