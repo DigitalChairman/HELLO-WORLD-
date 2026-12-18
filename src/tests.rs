@@ -93,6 +93,30 @@ fn runtime() -> TestRuntime {
 }
 
 #[tokio::test]
+async fn shell_is_denied_unless_explicitly_enabled() -> Result<()> {
+    let mut runtime = empty_runtime();
+    runtime
+        .runtime
+        .as_mut()
+        .unwrap()
+        .0
+        .lock()
+        .unwrap()
+        .session
+        .shell_allowed = false;
+    let error = Shell::invoke(
+        &runtime.snapshot(),
+        ShellInput {
+            command: "printf should-not-run".into(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("--allow-shell"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn only_shell_is_registered_and_captures_output() -> Result<()> {
     let session = runtime().snapshot();
     let operation = ToolOperation::<Session>::new().with_async_tool::<Shell>();
@@ -209,7 +233,7 @@ async fn shell_uses_bash() -> Result<()> {
 
 fn empty_runtime() -> TestRuntime {
     let directory = std::env::temp_dir().join(format!("ngrc-test-{}", uuid::Uuid::new_v4()));
-    let store = SessionStore::create(
+    let mut store = SessionStore::create(
         &directory,
         SessionMetadata {
             cwd: std::env::temp_dir(),
@@ -218,6 +242,7 @@ fn empty_runtime() -> TestRuntime {
         },
     )
     .unwrap();
+    store.session.shell_allowed = true;
     TestRuntime {
         runtime: Some(Runtime(
             Mutex::new(store),
@@ -428,6 +453,9 @@ fn parses_session_options_without_changing_prompt_arguments() -> Result<()> {
     }
     assert!(parse(&[])?.initial.is_none());
     assert!(parse(&["--help"])?.help);
+    let options = parse(&["--allow-shell", "inspect", "this"])?;
+    assert!(options.allow_shell);
+    assert_eq!(options.initial.as_deref(), Some("inspect this"));
     let options = parse(&["--session-dir", "a directory", "hello", "world"])?;
     assert_eq!(options.directory, Some(PathBuf::from("a directory")));
     assert_eq!(options.initial.as_deref(), Some("hello world"));
